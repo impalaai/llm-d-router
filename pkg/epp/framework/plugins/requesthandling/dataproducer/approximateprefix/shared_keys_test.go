@@ -700,3 +700,26 @@ func TestRequiresSetStoreFollowsSharedPrefixKeys(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, off.RequiresSetStore())
 }
+
+func TestSharedKeysRollbackWithOneEndpointInBothRoles(t *testing.T) {
+	store := newFakeSetStore()
+	p := newSharingProducer(t, store)
+	e1 := testEndpoint("e1")
+	pods := []fwksched.Endpoint{e1}
+	req := &fwksched.InferenceRequest{RequestID: "both-roles", TargetModel: "m", Body: tokenizedBody(tokens(16))}
+	require.NoError(t, p.Produce(context.Background(), req, pods))
+	res := &fwksched.SchedulingResult{
+		PrimaryProfileName: "decode",
+		ProfileResults: map[string]*fwksched.ProfileRunResult{
+			"decode":                          {TargetEndpoints: []fwksched.Endpoint{e1}},
+			experimentalDefaultPrefillProfile: {TargetEndpoints: []fwksched.Endpoint{e1}},
+		},
+	}
+	require.NoError(t, p.PreRequest(context.Background(), req, res))
+	p.wg.Wait()
+
+	p.ResponseBody(context.Background(), req, failedResponse(req.RequestID), nil)
+	p.wg.Wait()
+
+	require.Equal(t, []int{0}, matched(t, newSharingProducer(t, store), pods, tokens(16)), "the failed request's keys are withdrawn")
+}

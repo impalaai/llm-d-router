@@ -73,7 +73,7 @@ plugins:
 - **Keys.** A prompt gets a key for every `gridBlocks`-th block and for its last block. Each key holds the set of endpoints that were sent that prefix.
 - **Writes.** After a request is routed, the producer adds the endpoint to the prompt's keys in one batched write off the request path. A key this replica wrote within a third of `ttl` is not written again. A failed request removes the endpoint from the keys it added.
 - **Reads.** When the local index does not cover a prompt, the producer reads the keys past the longest locally known prefix and adds what it finds to the local index. A prompt no replica has seen costs one read; otherwise the search takes at most three reads of 16 keys.
-- **Precision.** A prefix learned from shared keys matches up to the last grid block, so up to `gridBlocks - 1` blocks short of what the endpoint holds.
+- **Precision.** The endpoint with the longest shared prefix matches up to its last grid block, so up to `gridBlocks - 1` blocks short of what it holds. The search narrows toward that endpoint, so any other endpoint matches up to the last key a read found it in, which can be further short.
 - **Failure.** A read error or timeout leaves the local index as the only source for that request. A failed write is retried on the next request for the prefix. `llm_d_epp_prefix_shared_key_total` counts these failures.
 - **Restart.** A replica that starts with an empty index recovers each prefix on the first request that carries it. Prefixes whose keys expired, or were never written because the store was unreachable, are not recovered.
 

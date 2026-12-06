@@ -36,15 +36,12 @@ const (
 	defaultSharedPrefixGridBlocks  = 8
 	defaultSharedPrefixReadTimeout = 50 * time.Millisecond
 	sharedPrefixWriteTimeout       = time.Second
-	// minSharedPrefixTTL keeps the refresh interval, a third of the
-	// expiration, well above one request's duration.
+	// minSharedPrefixTTL keeps ttl/3, the rewrite interval, above a request's duration.
 	minSharedPrefixTTL = time.Second
 
 	// sharedReadFanout is the number of shared keys one read asks for.
 	sharedReadFanout = 16
-	// sharedReadRounds bounds the reads one prompt can cost. Three rounds
-	// find the longest shared prefix among up to 3856 grid positions; with
-	// more, the result can be one grid position short.
+	// sharedReadRounds bounds the reads of one prompt; exact up to 3856 grid positions.
 	sharedReadRounds = 3
 	// sharedFreshCap bounds the record of keys this replica wrote.
 	sharedFreshCap = 200_000
@@ -233,6 +230,7 @@ func (s *sharedPrefixKeys) pruneFreshLocked(now time.Time) {
 func (p *dataProducer) withdrawSharedRecord(record *indexUpdateRecord) {
 	for _, s := range record.servers {
 		for i, inserted := range record.inserted[s.ServerID] {
+			// An endpoint in both roles has two entries per prompt.
 			if i < len(record.perPromptHashes) {
 				p.withdrawSharedPrefix(s.String(), record.perPromptHashes[i], inserted)
 			}
