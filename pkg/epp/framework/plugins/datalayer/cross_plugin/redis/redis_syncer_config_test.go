@@ -30,6 +30,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -247,7 +248,20 @@ func TestFactoryRejectsDBInClusterMode(t *testing.T) {
 	require.Nil(t, plugin)
 }
 
+func TestFactoryRejectsBracesInKeyPrefix(t *testing.T) {
+	for _, prefix := range []string{"{llmd}:poolA", "llmd:{poolA", "llmd:poolA}"} {
+		t.Run(prefix, func(t *testing.T) {
+			params := fmt.Sprintf(`{"keyPrefix": %q}`, prefix)
+			plugin, err := RedisSyncerFactory("redis", json.NewDecoder(strings.NewReader(params)), nil)
+			require.ErrorContains(t, err, "keyPrefix must not contain")
+			require.Nil(t, plugin)
+		})
+	}
+}
+
 func TestFactoryConnectsBeforeTheFirstCall(t *testing.T) {
+	// At GOMAXPROCS=1 the go-redis default pool sizes of both clients are below idleConnections.
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	for _, cluster := range []bool{false, true} {
 		t.Run(fmt.Sprintf("cluster=%t", cluster), func(t *testing.T) {
 			server := miniredis.RunT(t)
