@@ -28,19 +28,28 @@ import (
 
 var _ fwkdl.CrossReplicaSetStore = (*RedisSyncer)(nil)
 
-// addToSetScript adds ARGV[1] to the set at KEYS[1] and sets its expiration to
-// ARGV[2] milliseconds in one step, so a set is never stored without an
-// expiration.
-const addToSetScript = `redis.call('SADD', KEYS[1], ARGV[1])
+// A set is a sorted set whose scores are the members' expirations in Redis
+// server time, so each member expires ttl after its own last write.
+const setNowScript = `local t = redis.call('TIME')
+local now = t[1] * 1000 + math.floor(t[2] / 1000)
+`
+
+// addToSetScript adds ARGV[1] to the set at KEYS[1] for ARGV[2] milliseconds,
+// drops the expired members, and expires the set with its last member.
+const addToSetScript = setNowScript + `redis.call('ZADD', KEYS[1], now + ARGV[2], ARGV[1])
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
 redis.call('PEXPIRE', KEYS[1], ARGV[2])
 return 1`
+
+const loadSetScript = setNowScript + `return redis.call('ZRANGEBYSCORE', KEYS[1], '(' .. now, '+inf')`
 
 func (s *RedisSyncer) setKey(key fwkdl.StateKey, id string) string {
 	return s.key("set", string(key), id)
 }
 
-// AddToSets sends one EVAL per id in a pipeline. EVAL carries the script text
-// because a pipelined EVALSHA cannot fall back when a node lacks the script.
+// AddToSets and LoadSets send one EVAL per id in a pipeline. EVAL carries the
+// script text because a pipelined EVALSHA cannot fall back when a node lacks
+// the script.
 func (s *RedisSyncer) AddToSets(ctx context.Context, key fwkdl.StateKey, ids []string, member string, ttl time.Duration) error {
 	if err := checkTTL(ttl); err != nil {
 		return err
@@ -64,7 +73,7 @@ func (s *RedisSyncer) RemoveFromSets(ctx context.Context, key fwkdl.StateKey, id
 	}
 	pipe := s.client.Pipeline()
 	for _, id := range ids {
-		pipe.SRem(ctx, s.setKey(key, id), member)
+		pipe.ZRem(ctx, s.setKey(key, id), member)
 	}
 	if _, err := pipe.Exec(ctx); err != nil {
 		return fmt.Errorf("redis-syncer: removefromsets: %w", err)
@@ -77,16 +86,16 @@ func (s *RedisSyncer) LoadSets(ctx context.Context, key fwkdl.StateKey, ids []st
 		return nil, nil
 	}
 	pipe := s.client.Pipeline()
-	cmds := make([]*goredis.StringSliceCmd, len(ids))
+	cmds := make([]*goredis.Cmd, len(ids))
 	for i, id := range ids {
-		cmds[i] = pipe.SMembers(ctx, s.setKey(key, id))
+		cmds[i] = pipe.Eval(ctx, loadSetScript, []string{s.setKey(key, id)})
 	}
 	if _, err := pipe.Exec(ctx); err != nil {
 		return nil, fmt.Errorf("redis-syncer: loadsets: %w", err)
 	}
 	sets := make([][]string, len(ids))
 	for i, cmd := range cmds {
-		sets[i] = cmd.Val()
+		sets[i], _ = cmd.StringSlice()
 	}
 	return sets, nil
 }

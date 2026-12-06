@@ -51,7 +51,8 @@ const (
 // empty. The configured CrossReplicaSyncer must implement
 // datalayer.CrossReplicaSetStore.
 type sharedPrefixKeysConfig struct {
-	// TTL is how long a shared key lives after its last write. Defaults to 10m.
+	// TTL is how long an endpoint stays in a shared key after its last write
+	// for that prefix. Defaults to 10m.
 	TTL string `json:"ttl,omitempty"`
 	// GridBlocks is the spacing, in blocks, of the prefix lengths that get a
 	// shared key. Defaults to 8.

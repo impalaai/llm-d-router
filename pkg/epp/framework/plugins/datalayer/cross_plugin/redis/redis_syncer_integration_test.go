@@ -144,6 +144,13 @@ func TestIntegrationClusterTLS(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []string{"e2"}, sets[0])
 		require.Empty(t, sets[63])
+
+		require.NoError(t, syncer.AddToSets(t.Context(), "prefix", []string{"expiring"}, "e1", 50*time.Millisecond))
+		require.NoError(t, syncer.AddToSets(t.Context(), "prefix", []string{"expiring"}, "e2", time.Minute))
+		time.Sleep(100 * time.Millisecond)
+		sets, err = syncer.LoadSets(t.Context(), "prefix", []string{"expiring"})
+		require.NoError(t, err)
+		require.Equal(t, []string{"e2"}, sets[0], "a member expires while another keeps the set")
 	})
 }
 

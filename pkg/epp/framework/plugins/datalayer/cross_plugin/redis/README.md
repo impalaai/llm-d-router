@@ -156,11 +156,13 @@ hold one prompt prefix.
 
 | Method | Redis commands | Result |
 |---|---|---|
-| `AddToSets` | `SADD` and `PEXPIRE` in one script per set | Adds the member and resets the set's expiration to `ttl`. |
-| `RemoveFromSets` | `SREM` | Removes the member. |
-| `LoadSets` | `SMEMBERS` | The members of each set, in the order asked. |
+| `AddToSets` | `ZADD`, `ZREMRANGEBYSCORE` and `PEXPIRE` in one script per set | Adds the member for `ttl` and drops the expired members. |
+| `RemoveFromSets` | `ZREM` | Removes the member. |
+| `LoadSets` | `ZRANGEBYSCORE` in one script per set | The unexpired members of each set, in the order asked. |
 
-Keys are `<keyPrefix>:set:<stateKey>:<id>`. Each call sends its commands in one
+Keys are `<keyPrefix>:set:<stateKey>:<id>`. Each set is a sorted set scored by
+its members' expirations in Redis server time, so a member expires `ttl` after
+its own last write, whatever is written for other members. Each call sends its commands in one
 pipeline, which in cluster mode is split by node. The sets of one call are
 independent: after an error, some may have been written. All commands work on
 Redis 7.0.

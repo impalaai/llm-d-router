@@ -38,14 +38,41 @@ func TestAddToSetsStoresMemberWithExpiry(t *testing.T) {
 	require.NoError(t, syncer.AddToSets(t.Context(), setStateKey, []string{"a", "b"}, "e1", valueTTL))
 	require.NoError(t, syncer.AddToSets(t.Context(), setStateKey, []string{"b"}, "e2", valueTTL))
 
-	members, err := server.Members("llmd:test:set:prefix:a")
+	members, err := server.ZMembers("llmd:test:set:prefix:a")
 	require.NoError(t, err)
 	require.Equal(t, []string{"e1"}, members)
-	members, err = server.Members("llmd:test:set:prefix:b")
+	members, err = server.ZMembers("llmd:test:set:prefix:b")
 	require.NoError(t, err)
 	require.Equal(t, []string{"e1", "e2"}, members)
 	require.Equal(t, valueTTL, server.TTL("llmd:test:set:prefix:a"))
 	require.Equal(t, valueTTL, server.TTL("llmd:test:set:prefix:b"))
+}
+
+func TestSetMembersExpireOneByOne(t *testing.T) {
+	server := miniredis.RunT(t)
+	syncer := newValueStore(t, server)
+	now := time.Now()
+	server.SetTime(now)
+	require.NoError(t, syncer.AddToSets(t.Context(), setStateKey, []string{"a"}, "e1", valueTTL))
+
+	// Another member keeps the set alive well past e1's expiration.
+	for range 5 {
+		now = now.Add(valueTTL / 2)
+		server.SetTime(now)
+		require.NoError(t, syncer.AddToSets(t.Context(), setStateKey, []string{"a"}, "e2", valueTTL))
+	}
+
+	sets, err := syncer.LoadSets(t.Context(), setStateKey, []string{"a"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"e2"}, sets[0])
+	members, err := server.ZMembers("llmd:test:set:prefix:a")
+	require.NoError(t, err)
+	require.Equal(t, []string{"e2"}, members, "a write drops the expired members")
+
+	server.SetTime(now.Add(valueTTL))
+	sets, err = syncer.LoadSets(t.Context(), setStateKey, []string{"a"})
+	require.NoError(t, err)
+	require.Empty(t, sets[0], "a read leaves out a member the set still stores")
 }
 
 func TestAddToSetsResetsExpiry(t *testing.T) {

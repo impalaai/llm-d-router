@@ -123,16 +123,17 @@ type CrossReplicaValueStore interface {
 // returns an error may have applied to some ids. Callers bound each call with
 // ctx.
 type CrossReplicaSetStore interface {
-	// AddToSets adds member to the set of every id and resets each set's
-	// expiration to ttl, which must be at least 1ms.
+	// AddToSets adds member to the set of every id. The member expires ttl
+	// after its last AddToSets for that id; ttl must be at least 1ms.
 	AddToSets(ctx context.Context, key StateKey, ids []string, member string, ttl time.Duration) error
 
 	// RemoveFromSets removes member from the set of every id. Expirations are
 	// unchanged.
 	RemoveFromSets(ctx context.Context, key StateKey, ids []string, member string) error
 
-	// LoadSets returns the members of the set of every id, in the order of
-	// ids. A set that is not stored has no members. Expirations are unchanged.
+	// LoadSets returns the unexpired members of the set of every id, in the
+	// order of ids. A set that is not stored has no members. Expirations are
+	// unchanged.
 	LoadSets(ctx context.Context, key StateKey, ids []string) ([][]string, error)
 }
 
