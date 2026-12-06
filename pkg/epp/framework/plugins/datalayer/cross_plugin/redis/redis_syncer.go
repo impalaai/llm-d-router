@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -48,7 +49,9 @@ const (
 	batchConcurrency       = 8
 	// idleConnections is how many idle connections the client keeps open to
 	// each Redis node. Opening a TLS connection takes tens of milliseconds,
-	// longer than a call on the request path may wait.
+	// longer than a call on the request path may wait. go-redis opens idle
+	// connections only up to PoolSize, whose default is 5 (cluster) or 10
+	// (single node) times GOMAXPROCS, so PoolSize is raised to at least this.
 	idleConnections = 16
 	connectTimeout  = 10 * time.Second
 )
@@ -163,6 +166,9 @@ func RedisSyncerFactory(name string, params *json.Decoder, handle fwkplugin.Hand
 	if cfg.Cluster && cfg.DB != 0 {
 		return nil, fmt.Errorf("redis-syncer: db must be 0 in cluster mode, got %d", cfg.DB)
 	}
+	if strings.ContainsAny(cfg.KeyPrefix, "{}") {
+		return nil, fmt.Errorf("redis-syncer: keyPrefix must not contain { or }, got %q", cfg.KeyPrefix)
+	}
 
 	stateTTL, err := parseTTL("stateTTL", cfg.StateTTL, crossreplica.DefaultStateTTL)
 	if err != nil {
@@ -196,6 +202,7 @@ func RedisSyncerFactory(name string, params *json.Decoder, handle fwkplugin.Hand
 			Password:              password,
 			TLSConfig:             tlsCfg,
 			ContextTimeoutEnabled: true,
+			PoolSize:              max(idleConnections, 5*runtime.GOMAXPROCS(0)),
 			MinIdleConns:          idleConnections,
 		})
 	} else {
@@ -205,6 +212,7 @@ func RedisSyncerFactory(name string, params *json.Decoder, handle fwkplugin.Hand
 			DB:                    cfg.DB,
 			TLSConfig:             tlsCfg,
 			ContextTimeoutEnabled: true,
+			PoolSize:              max(idleConnections, 10*runtime.GOMAXPROCS(0)),
 			MinIdleConns:          idleConnections,
 		})
 	}

@@ -56,8 +56,8 @@ Parameters:
   plugin writes. Use it to keep the keys of different EPP pools apart when they
   share one Redis, for example `llmd:poolA` and `llmd:poolB`. EPPs that must
   share state, such as the old and new deployments during a rollout, must use
-  the same prefix. Leave out `{` and `}`: in cluster mode they make the prefix a
-  hash tag, which puts every key on one shard. Defaults to no prefix.
+  the same prefix. It must not contain `{` or `}`: in cluster mode they make the
+  prefix a hash tag, which puts every key on one shard. Defaults to no prefix.
 - `stateTTL`: Expiration for each replica's endpoint state in Redis. Defaults to
   `2s` and must be at least `1ms`.
 - `coordinationTTL`: Expiration for request-level coordination values. Defaults
