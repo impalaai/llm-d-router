@@ -166,6 +166,9 @@ func RedisSyncerFactory(name string, params *json.Decoder, handle fwkplugin.Hand
 	if cfg.Cluster && cfg.DB != 0 {
 		return nil, fmt.Errorf("redis-syncer: db must be 0 in cluster mode, got %d", cfg.DB)
 	}
+	if strings.ContainsAny(cfg.KeyPrefix, "{}") {
+		return nil, fmt.Errorf("redis-syncer: keyPrefix must not contain { or }, got %q", cfg.KeyPrefix)
+	}
 
 	stateTTL, err := parseTTL("stateTTL", cfg.StateTTL, crossreplica.DefaultStateTTL)
 	if err != nil {

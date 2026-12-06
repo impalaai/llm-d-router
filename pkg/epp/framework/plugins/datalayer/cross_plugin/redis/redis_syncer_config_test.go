@@ -247,6 +247,17 @@ func TestFactoryRejectsDBInClusterMode(t *testing.T) {
 	require.Nil(t, plugin)
 }
 
+func TestFactoryRejectsBracesInKeyPrefix(t *testing.T) {
+	for _, prefix := range []string{"{llmd}:poolA", "llmd:{poolA", "llmd:poolA}"} {
+		t.Run(prefix, func(t *testing.T) {
+			params := fmt.Sprintf(`{"keyPrefix": %q}`, prefix)
+			plugin, err := RedisSyncerFactory("redis", json.NewDecoder(strings.NewReader(params)), nil)
+			require.ErrorContains(t, err, "keyPrefix must not contain")
+			require.Nil(t, plugin)
+		})
+	}
+}
+
 func TestFactoryConnectsBeforeTheFirstCall(t *testing.T) {
 	for _, cluster := range []bool{false, true} {
 		t.Run(fmt.Sprintf("cluster=%t", cluster), func(t *testing.T) {
