@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 
@@ -654,4 +655,48 @@ func TestSharedKeysRollbackPairsPromptsAndServers(t *testing.T) {
 	fresh = newSharingProducer(t, store)
 	require.Equal(t, []int{16, 0}, matched(t, fresh, pods, first), "the earlier request's keys keep the decode endpoint")
 	require.Equal(t, []int{0, 0}, matched(t, fresh, pods, second), "the failed request's own keys lose both endpoints")
+}
+
+func sharedKeyCount(p *dataProducer, result string) float64 {
+	return testutil.ToFloat64(sharedKeyResults.WithLabelValues(p.typedName.Name, p.typedName.Type, result))
+}
+
+func TestSharedKeysCountOutcomes(t *testing.T) {
+	store := newFakeSetStore()
+	p := newSharingProducer(t, store)
+	e1 := testEndpoint("e1")
+	pods := []fwksched.Endpoint{e1}
+	before := map[string]float64{}
+	for _, result := range []string{sharedKeyReadHit, sharedKeyReadMiss, sharedKeyReadError, sharedKeyWriteError, sharedKeyWithdrawError} {
+		before[result] = sharedKeyCount(p, result)
+	}
+	delta := func(result string) float64 { return sharedKeyCount(p, result) - before[result] }
+
+	route(t, p, pods, e1, tokens(16))
+	require.Equal(t, 1.0, delta(sharedKeyReadMiss), "no replica published the prompt")
+
+	matched(t, newSharingProducer(t, store), pods, tokens(16))
+	require.Equal(t, 1.0, delta(sharedKeyReadHit), "a replica with an empty index finds the keys")
+
+	store.err = errors.New("redis unavailable")
+	req := route(t, p, pods, e1, tokens(32))
+	require.Equal(t, 1.0, delta(sharedKeyReadError))
+	require.Equal(t, 1.0, delta(sharedKeyWriteError))
+
+	p.ResponseBody(context.Background(), req, failedResponse(req.RequestID), nil)
+	p.wg.Wait()
+	require.Equal(t, 1.0, delta(sharedKeyWithdrawError))
+	require.Equal(t, 1.0, delta(sharedKeyReadMiss))
+	require.Equal(t, 1.0, delta(sharedKeyReadHit))
+}
+
+func TestRequiresSetStoreFollowsSharedPrefixKeys(t *testing.T) {
+	require.True(t, newSharingProducer(t, newFakeSetStore()).RequiresSetStore())
+
+	disableMinBlockSizeClamp(t)
+	cfg := sharedKeysConfig()
+	cfg.SharedPrefixKeys = nil
+	off, err := newDataProducer(context.Background(), ApproxPrefixCachePluginType, cfg, testHandleWithSyncer())
+	require.NoError(t, err)
+	require.False(t, off.RequiresSetStore())
 }

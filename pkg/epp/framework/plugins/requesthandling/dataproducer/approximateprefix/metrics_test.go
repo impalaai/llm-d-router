@@ -84,6 +84,7 @@ func resetMetrics() {
 	llmdPrefixCacheSize.Reset()
 	llmdPrefixCacheHitRatio.Reset()
 	llmdPrefixCacheHitLength.Reset()
+	sharedKeyResults.Reset()
 }
 
 // PreRequest reports the prefix hit for the chosen endpoint in tokens, together

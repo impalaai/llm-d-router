@@ -136,6 +136,14 @@ type CrossReplicaSetStore interface {
 	LoadSets(ctx context.Context, key StateKey, ids []string) ([][]string, error)
 }
 
+// SetStoreConsumer is an optional interface for a plugin that calls a
+// CrossReplicaSetStore. Configuration fails when RequiresSetStore returns true
+// and the configured CrossReplicaSyncer is absent or is not a
+// CrossReplicaSetStore.
+type SetStoreConsumer interface {
+	RequiresSetStore() bool
+}
+
 // CrossReplicaContributor is an opt-in interface for endpoint extractors that
 // want their installed attributes to reflect cross-replica aggregate state.
 // The plugin's Extract method is unchanged; the runtime detects this interface

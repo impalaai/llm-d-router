@@ -74,7 +74,6 @@ type sharedPrefixKeys struct {
 	readTimeout  time.Duration
 	writeTimeout time.Duration
 	now          func() time.Time
-	warnNoStore  sync.Once
 
 	mu sync.Mutex
 	// fresh holds when this replica last wrote each key, so an unchanged
@@ -147,25 +146,25 @@ func sharedID(hash blockHash) string {
 	return strconv.FormatUint(uint64(hash), 36)
 }
 
+var _ datalayer.SetStoreConsumer = (*dataProducer)(nil)
+
+// RequiresSetStore reports whether sharedPrefixKeys is configured.
+func (p *dataProducer) RequiresSetStore() bool {
+	return p.shared != nil
+}
+
 // sharedStore returns the set store to share prefix keys through, or nil when
 // shared keys are off or the configured syncer cannot store sets.
-func (p *dataProducer) sharedStore(ctx context.Context) datalayer.CrossReplicaSetStore {
+func (p *dataProducer) sharedStore() datalayer.CrossReplicaSetStore {
 	if p.shared == nil || p.handle == nil {
 		return nil
 	}
-	syncer := p.handle.CrossReplicaSyncer()
-	if syncer == nil {
-		return nil
-	}
-	store, ok := syncer.(datalayer.CrossReplicaSetStore)
-	if !ok {
-		p.shared.warnNoStore.Do(func() {
-			log.FromContext(ctx).Info("sharedPrefixKeys is set but the cross-replica syncer cannot store sets; prefix keys are not shared",
-				"syncer", syncer.TypedName().String())
-		})
-		return nil
-	}
+	store, _ := p.handle.CrossReplicaSyncer().(datalayer.CrossReplicaSetStore)
 	return store
+}
+
+func (p *dataProducer) countSharedKey(result string) {
+	sharedKeyResults.WithLabelValues(p.typedName.Name, p.typedName.Type, result).Inc()
 }
 
 // publishSharedPrefix writes the grid keys of a prompt routed to endpointID,
@@ -176,7 +175,7 @@ func (p *dataProducer) publishSharedPrefix(endpointID string, hashes []blockHash
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	store := p.sharedStore(ctx)
+	store := p.sharedStore()
 	if store == nil {
 		return
 	}
@@ -201,6 +200,7 @@ func (p *dataProducer) publishSharedPrefix(endpointID string, hashes []blockHash
 	ctx, cancel := context.WithTimeout(ctx, s.writeTimeout)
 	defer cancel()
 	if err := store.AddToSets(ctx, s.stateKey, ids, endpointID, s.ttl); err != nil {
+		p.countSharedKey(sharedKeyWriteError)
 		log.FromContext(ctx).V(logutil.DEBUG).Info("Failed to publish shared prefix keys", "endpoint", endpointID, "keys", len(ids), "error", err.Error())
 		return
 	}
@@ -247,7 +247,7 @@ func (p *dataProducer) withdrawSharedPrefix(endpointID string, hashes, inserted 
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	store := p.sharedStore(ctx)
+	store := p.sharedStore()
 	if store == nil || len(inserted) == 0 {
 		return
 	}
@@ -274,6 +274,7 @@ func (p *dataProducer) withdrawSharedPrefix(endpointID string, hashes, inserted 
 		ctx, cancel := context.WithTimeout(ctx, s.writeTimeout)
 		defer cancel()
 		if err := store.RemoveFromSets(ctx, s.stateKey, ids, endpointID); err != nil {
+			p.countSharedKey(sharedKeyWithdrawError)
 			log.FromContext(ctx).V(logutil.DEBUG).Info("Failed to withdraw shared prefix keys", "endpoint", endpointID, "keys", len(ids), "error", err.Error())
 		}
 	})
@@ -287,7 +288,7 @@ func (p *dataProducer) restoreSharedPrefix(ctx context.Context, hashes []blockHa
 	if len(hashes) == 0 || len(pods) == 0 {
 		return false
 	}
-	store := p.sharedStore(ctx)
+	store := p.sharedStore()
 	if store == nil {
 		return false
 	}
@@ -305,8 +306,15 @@ func (p *dataProducer) restoreSharedPrefix(ctx context.Context, hashes []blockHa
 	}
 
 	found, err := p.searchSharedPrefix(ctx, store, hashes, positions, podByID)
-	if err != nil && !errors.Is(err, context.Canceled) {
+	switch {
+	case errors.Is(err, context.Canceled):
+	case err != nil:
+		p.countSharedKey(sharedKeyReadError)
 		log.FromContext(ctx).V(logutil.DEBUG).Info("Failed to read shared prefix keys", "error", err.Error())
+	case len(found) > 0:
+		p.countSharedKey(sharedKeyReadHit)
+	default:
+		p.countSharedKey(sharedKeyReadMiss)
 	}
 	changed := false
 	for j, count := range found {

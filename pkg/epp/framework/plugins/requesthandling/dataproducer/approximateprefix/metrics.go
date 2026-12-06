@@ -27,6 +27,18 @@ import (
 	eppmetrics "github.com/llm-d/llm-d-router/pkg/epp/metrics"
 )
 
+// Values of the result label of sharedKeyResults.
+const (
+	// sharedKeyReadHit and sharedKeyReadMiss count the prompts whose shared
+	// keys held a candidate endpoint or none.
+	sharedKeyReadHit  = "read_hit"
+	sharedKeyReadMiss = "read_miss"
+	// The error results count store calls that failed or timed out.
+	sharedKeyReadError     = "read_error"
+	sharedKeyWriteError    = "write_error"
+	sharedKeyWithdrawError = "withdraw_error"
+)
+
 var (
 	llmdPrefixCacheSize = prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
@@ -56,6 +68,15 @@ var (
 		},
 		[]string{"plugin_name", "plugin_type"},
 	)
+
+	sharedKeyResults = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Subsystem: eppmetrics.LLMDRouterEndpointPickerSubsystem,
+			Name:      "prefix_shared_key_total",
+			Help:      metricsutil.HelpMsgWithStability("Outcomes of the shared prefix key reads, and failures of the writes and withdrawals.", compbasemetrics.ALPHA),
+		},
+		[]string{"plugin_name", "plugin_type", "result"},
+	)
 )
 
 func registerMetrics(registerer prometheus.Registerer) error {
@@ -66,6 +87,7 @@ func registerMetrics(registerer prometheus.Registerer) error {
 		llmdPrefixCacheSize,
 		llmdPrefixCacheHitRatio,
 		llmdPrefixCacheHitLength,
+		sharedKeyResults,
 	} {
 		if err := registerer.Register(collector); err != nil {
 			var alreadyRegistered prometheus.AlreadyRegisteredError
