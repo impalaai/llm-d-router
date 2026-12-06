@@ -30,6 +30,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -259,6 +260,8 @@ func TestFactoryRejectsBracesInKeyPrefix(t *testing.T) {
 }
 
 func TestFactoryConnectsBeforeTheFirstCall(t *testing.T) {
+	// At GOMAXPROCS=1 the go-redis default pool sizes of both clients are below idleConnections.
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	for _, cluster := range []bool{false, true} {
 		t.Run(fmt.Sprintf("cluster=%t", cluster), func(t *testing.T) {
 			server := miniredis.RunT(t)
