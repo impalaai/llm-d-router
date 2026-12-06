@@ -31,7 +31,7 @@ import (
 func TestKeyPrefixAppliesToEveryKey(t *testing.T) {
 	server := miniredis.RunT(t)
 	syncer, _ := newTestSyncer(t, server, testReplicaID)
-	syncer.keyPrefix = "llmd:wix"
+	syncer.keyPrefix = "llmd:poolA"
 	spec := fwkdl.CrossReplicaSpec{
 		StateKey:  testStateKey,
 		Read:      func(string) fwkdl.Cloneable { return cloneableInt(1) },
@@ -47,22 +47,22 @@ func TestKeyPrefixAppliesToEveryKey(t *testing.T) {
 	keys := server.Keys()
 	require.NotEmpty(t, keys)
 	for _, key := range keys {
-		require.True(t, strings.HasPrefix(key, "llmd:wix:"), "key %q lacks the prefix", key)
+		require.True(t, strings.HasPrefix(key, "llmd:poolA:"), "key %q lacks the prefix", key)
 	}
-	require.Equal(t, "llmd:wix:inflight:ep", syncer.hashKey("inflight", "ep"))
-	require.Equal(t, "llmd:wix:coord:request:id", syncer.coordKey("request", "id"))
+	require.Equal(t, "llmd:poolA:inflight:ep", syncer.hashKey("inflight", "ep"))
+	require.Equal(t, "llmd:poolA:coord:request:id", syncer.coordKey("request", "id"))
 }
 
 func TestKeyPrefixIsolatesPools(t *testing.T) {
 	server := miniredis.RunT(t)
-	wix, _ := newTestSyncer(t, server, "epp-wix")
-	wix.keyPrefix = "llmd:wix"
+	poolA, _ := newTestSyncer(t, server, "epp-poolA")
+	poolA.keyPrefix = "llmd:poolA"
 	shadow, _ := newTestSyncer(t, server, "epp-shadow")
-	shadow.keyPrefix = "llmd:wixshadow"
-	wixPeer, _ := newTestSyncer(t, server, "epp-wix-2")
-	wixPeer.keyPrefix = "llmd:wix"
+	shadow.keyPrefix = "llmd:poolAshadow"
+	poolAPeer, _ := newTestSyncer(t, server, "epp-poolA-2")
+	poolAPeer.keyPrefix = "llmd:poolA"
 
-	_, existed, err := wix.GetOrSet(t.Context(), "request", "request-id", "wix")
+	_, existed, err := poolA.GetOrSet(t.Context(), "request", "request-id", "poolA")
 	require.NoError(t, err)
 	require.False(t, existed)
 
@@ -71,10 +71,10 @@ func TestKeyPrefixIsolatesPools(t *testing.T) {
 	require.False(t, existed, "another pool's prefix must not see the value")
 	require.Equal(t, "shadow", actual)
 
-	actual, existed, err = wixPeer.GetOrSet(t.Context(), "request", "request-id", "wix-2")
+	actual, existed, err = poolAPeer.GetOrSet(t.Context(), "request", "request-id", "poolA-2")
 	require.NoError(t, err)
 	require.True(t, existed, "replicas sharing a prefix must share values")
-	require.Equal(t, "wix", actual)
+	require.Equal(t, "poolA", actual)
 }
 
 func TestEmptyKeyPrefixKeepsKeyNames(t *testing.T) {
@@ -87,7 +87,7 @@ func TestEmptyKeyPrefixKeepsKeyNames(t *testing.T) {
 
 func TestFactoryReadsKeyPrefix(t *testing.T) {
 	server := miniredis.RunT(t)
-	syncer := newSyncerFromParams(t, fmt.Sprintf(`{"address": %q, "keyPrefix": "llmd:wix"}`, server.Addr()))
+	syncer := newSyncerFromParams(t, fmt.Sprintf(`{"address": %q, "keyPrefix": "llmd:poolA"}`, server.Addr()))
 
-	require.Equal(t, "llmd:wix:coord:request:id", syncer.coordKey("request", "id"))
+	require.Equal(t, "llmd:poolA:coord:request:id", syncer.coordKey("request", "id"))
 }
