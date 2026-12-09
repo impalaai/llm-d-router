@@ -121,6 +121,14 @@ type CrossReplicaValueStore interface {
 	CompareAndSwap(ctx context.Context, key StateKey, id, old, value string, ttl time.Duration) (actual string, swapped bool, err error)
 }
 
+// ValueStoreConsumer is an optional interface for a plugin that calls a
+// CrossReplicaValueStore. Configuration fails when RequiresValueStore returns
+// true and the configured CrossReplicaSyncer is absent or is not a
+// CrossReplicaValueStore.
+type ValueStoreConsumer interface {
+	RequiresValueStore() bool
+}
+
 // CrossReplicaContributor is an opt-in interface for endpoint extractors that
 // want their installed attributes to reflect cross-replica aggregate state.
 // The plugin's Extract method is unchanged; the runtime detects this interface

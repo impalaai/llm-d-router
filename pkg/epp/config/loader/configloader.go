@@ -457,6 +457,9 @@ func buildDataLayerConfig(rawDataConfig *configapiv1.DataLayerConfig, handle fwk
 	}
 
 	if rawDataConfig == nil { // metrics data collection not enabled and no additional configuration
+		if err := checkValueStore(nil, handle); err != nil {
+			return nil, err
+		}
 		return &cfg, nil
 	}
 
@@ -500,8 +503,31 @@ func buildDataLayerConfig(rawDataConfig *configapiv1.DataLayerConfig, handle fwk
 	if err := checkCoordination(cfg.Syncer, handle); err != nil {
 		return nil, err
 	}
+	if err := checkValueStore(cfg.Syncer, handle); err != nil {
+		return nil, err
+	}
 	handle.SetCrossReplicaSyncer(cfg.Syncer)
 	return &cfg, nil
+}
+
+// checkValueStore fails startup when a plugin requires a
+// CrossReplicaValueStore and the syncer is absent or is not one.
+func checkValueStore(syncer fwkdl.CrossReplicaSyncer, handle fwkplugin.Handle) error {
+	if _, ok := syncer.(fwkdl.CrossReplicaValueStore); ok {
+		return nil
+	}
+	plugins := handle.GetAllPluginsWithNames()
+	for _, name := range slices.Sorted(maps.Keys(plugins)) {
+		consumer, ok := plugins[name].(fwkdl.ValueStoreConsumer)
+		if !ok || !consumer.RequiresValueStore() {
+			continue
+		}
+		if syncer == nil {
+			return fmt.Errorf("plugin %s requires a cross-replica value store, and no cross-replica syncer is configured", name)
+		}
+		return fmt.Errorf("plugin %s requires a cross-replica value store, and cross-replica syncer %s does not store per-key values", name, syncer.TypedName().Name)
+	}
+	return nil
 }
 
 // checkCoordination rejects a syncer that cannot serve GetOrSet when a

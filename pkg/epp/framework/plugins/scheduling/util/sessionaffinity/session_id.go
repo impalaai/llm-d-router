@@ -52,7 +52,8 @@ type SessionIDConfig struct {
 	// SyncCrossReplicaState controls whether session bindings are shared
 	// across EPP replicas when the configured cross-replica syncer stores
 	// per-key values. Unset defaults to true; set false to keep bindings local
-	// to this replica.
+	// to this replica. Set to true, it fails startup when no such syncer is
+	// configured.
 	SyncCrossReplicaState *bool `json:"syncCrossReplicaState,omitempty"`
 	// StoreTimeoutSeconds bounds each shared-store call. A request makes at
 	// most one read and one write. 0 defaults to defaultStoreTimeoutSeconds.
@@ -167,9 +168,12 @@ type SessionIDHeader struct {
 	handle      plugin.Handle
 
 	syncCrossReplicaState bool
-	storeTimeout          time.Duration
-	pinStateKey           datalayer.StateKey
-	warnNoStore           sync.Once
+	// requireStore reports that the configuration set syncCrossReplicaState
+	// to true, as opposed to leaving the default.
+	requireStore bool
+	storeTimeout time.Duration
+	pinStateKey  datalayer.StateKey
+	warnNoStore  sync.Once
 }
 
 // Consumes declares the request attributes the configured sources read. They
@@ -242,6 +246,7 @@ func NewSessionIDHeader(config SessionIDConfig, profileName string, typedName pl
 		pluginState:           plugin.NewPluginState(handle.Context()),
 		handle:                handle,
 		syncCrossReplicaState: syncCrossReplicaState,
+		requireStore:          config.SyncCrossReplicaState != nil && syncCrossReplicaState,
 		storeTimeout:          time.Duration(storeTimeoutSeconds * float64(time.Second)),
 		pinStateKey:           datalayer.StateKey("session-affinity:" + typedName.Name),
 	}

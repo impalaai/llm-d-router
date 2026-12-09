@@ -665,3 +665,10 @@ func TestRegisterMetrics_SecondInstanceOnOneRegistry(t *testing.T) {
 	require.NoError(t, registerMetrics(registry))
 	require.NoError(t, registerMetrics(registry))
 }
+
+func TestRequiresValueStoreOnlyWhenSyncIsSetToTrue(t *testing.T) {
+	enabled, disabled := true, false
+	require.False(t, newPinReplica(t, nil, nil).header.RequiresValueStore(), "the default shares when it can")
+	require.False(t, newPinReplica(t, nil, func(c *SessionIDConfig) { c.SyncCrossReplicaState = &disabled }).header.RequiresValueStore())
+	require.True(t, newPinReplica(t, nil, func(c *SessionIDConfig) { c.SyncCrossReplicaState = &enabled }).header.RequiresValueStore())
+}

@@ -31,7 +31,7 @@ Supports two algorithms, selected by the `strategy` parameter:
 | `sources` | list | one `header` source `x-session-id` | Where the session identifier is read from, in priority order; the first non-empty match wins. Each source sets exactly one of `header` (a request header name) or `attribute` (a request-attribute key published by an upstream plugin). |
 | `evictionTtlSeconds` | float | `300` | How long a session binding survives unused. |
 | `evictionSweepSeconds` | float | `10` | How often expired bindings are swept. |
-| `syncCrossReplicaState` | bool | `true` | Share session bindings with other EPP replicas when the configured cross-replica syncer stores per-key values; see [Multiple EPP replicas](#multiple-epp-replicas). |
+| `syncCrossReplicaState` | bool | `true` | Share session bindings with other EPP replicas when the configured cross-replica syncer stores per-key values. When it is set to `true` and no such syncer is configured, the EPP fails to start; see [Multiple EPP replicas](#multiple-epp-replicas). |
 | `storeTimeoutSeconds` | float | `0.1` | Time limit for each shared-store call. A request makes at most one read and one write; see [Multiple EPP replicas](#multiple-epp-replicas). |
 
 ### Default Configuration (without PD disaggregation)
@@ -90,7 +90,7 @@ The decode instance uses the default behavior (writing the decode pod to `x-sess
 
 ## Multiple EPP replicas
 
-`session_id` bindings are shared between EPP replicas when `syncCrossReplicaState` is `true` and the configured cross-replica syncer (`dataLayer.crossReplica`) stores per-key values. `redis-syncer` does; see its [Value Store](../../../datalayer/cross_plugin/redis/README.md#value-store). With any other syncer, or none, bindings stay local to each replica.
+`session_id` bindings are shared between EPP replicas when `syncCrossReplicaState` is `true` and the configured cross-replica syncer (`dataLayer.crossReplica`) stores per-key values. `redis-syncer` does; see its [Value Store](../../../datalayer/cross_plugin/redis/README.md#value-store). With any other syncer, or none, bindings stay local to each replica when `syncCrossReplicaState` is unset, and the EPP fails to start when it is set to `true`.
 
 Each binding is one key in the store, named by the 64-bit xxhash of the session identifier and holding the endpoint ID. Session identifiers themselves are not stored. The key expires `evictionTtlSeconds` after its last use.
 

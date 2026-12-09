@@ -352,3 +352,21 @@ func TestSessionAffinity_FactoryValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionAffinity_RequiresValueStore(t *testing.T) {
+	handle := utils.NewTestHandle(utils.NewTestContext(t))
+	for params, want := range map[string]bool{
+		`{"strategy":"encoded_endpoint_header"}`:                                      false,
+		`{"strategy":"session_id"}`:                                                   false,
+		`{"strategy":"session_id","sessionIdConfig":{"syncCrossReplicaState":false}}`: false,
+		`{"strategy":"session_id","sessionIdConfig":{"syncCrossReplicaState":true}}`:  true,
+	} {
+		p, err := sessionaffinity.Factory("test", plugin.StrictDecoder(json.RawMessage(params)), handle)
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", params, err)
+		}
+		if got := p.(fwkdl.ValueStoreConsumer).RequiresValueStore(); got != want {
+			t.Errorf("%s: RequiresValueStore() = %v, want %v", params, got, want)
+		}
+	}
+}

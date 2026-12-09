@@ -160,6 +160,62 @@ func TestBuildDataLayerConfigRejectsSyncerWithoutRequiredCoordination(t *testing
 	}
 }
 
+// valueStoreSyncer stores per-key values.
+type valueStoreSyncer struct{ testCrossReplicaSyncer }
+
+func (valueStoreSyncer) LoadAndRefresh(context.Context, fwkdl.StateKey, string, time.Duration) (string, bool, error) {
+	return "", false, nil
+}
+
+func (valueStoreSyncer) LoadOrStore(_ context.Context, _ fwkdl.StateKey, _, value string, _ time.Duration) (string, bool, error) {
+	return value, false, nil
+}
+
+func (valueStoreSyncer) CompareAndSwap(_ context.Context, _ fwkdl.StateKey, _, _, value string, _ time.Duration) (string, bool, error) {
+	return value, true, nil
+}
+
+type testValueStoreConsumer struct{ required bool }
+
+func (testValueStoreConsumer) TypedName() fwkplugin.TypedName {
+	return fwkplugin.TypedName{Type: "test-value-store-consumer", Name: "consumer"}
+}
+
+func (c testValueStoreConsumer) RequiresValueStore() bool { return c.required }
+
+func TestBuildDataLayerConfigRejectsMissingRequiredValueStore(t *testing.T) {
+	withSyncer := &configapiv1.DataLayerConfig{CrossReplica: &configapiv1.CrossReplicaConfig{SyncerPluginRef: "syncer"}}
+	for name, tc := range map[string]struct {
+		syncer   fwkdl.CrossReplicaSyncer
+		raw      *configapiv1.DataLayerConfig
+		required bool
+		wantErr  string
+	}{
+		"no data layer and required":      {required: true, wantErr: "no cross-replica syncer is configured"},
+		"no syncer and required":          {raw: &configapiv1.DataLayerConfig{}, required: true, wantErr: "no cross-replica syncer is configured"},
+		"no value store and required":     {syncer: &testCrossReplicaSyncer{}, raw: withSyncer, required: true, wantErr: "cross-replica syncer test-syncer does not store per-key values"},
+		"no value store and not required": {syncer: &testCrossReplicaSyncer{}, raw: withSyncer},
+		"no data layer and not required":  {},
+		"value store and required":        {syncer: &valueStoreSyncer{}, raw: withSyncer, required: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			handle := fwkplugin.NewEppHandle(context.Background(), nil)
+			if tc.syncer != nil {
+				handle.AddPlugin("syncer", tc.syncer)
+			}
+			handle.AddPlugin("affinity", &testValueStoreConsumer{required: tc.required})
+			_, err := buildDataLayerConfig(tc.raw, handle)
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, "plugin affinity")
+			require.ErrorContains(t, err, tc.wantErr)
+			require.Nil(t, handle.CrossReplicaSyncer(), "a rejected syncer is not exposed on the handle")
+		})
+	}
+}
+
 // --- Test: Phase 1 (Raw Loading & Static Defaults) ---
 
 func TestLoadRawConfiguration(t *testing.T) {

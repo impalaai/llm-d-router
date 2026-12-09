@@ -85,6 +85,7 @@ var _ scheduling.Filter = &SessionAffinity{}
 var _ fwkrh.ResponseHeaderProcessor = &SessionAffinity{}
 var _ fwkrh.PreRequest = &SessionAffinity{}
 var _ fwkrh.TargetReviser = &SessionAffinity{}
+var _ datalayer.ValueStoreConsumer = &SessionAffinity{}
 
 // Factory defines the factory function for the SessionAffinity filter.
 func Factory(name string, rawParameters *json.Decoder, handle plugin.Handle) (plugin.Plugin, error) {
@@ -175,6 +176,13 @@ func (s *SessionAffinity) ReviseTargets(ctx context.Context, request *scheduling
 // targetReviser is implemented by strategies that revise scheduled targets.
 type targetReviser interface {
 	ReviseTargets(ctx context.Context, request *scheduling.InferenceRequest, schedulingResult *scheduling.SchedulingResult)
+}
+
+// RequiresValueStore reports whether the strategy's configuration asks for
+// bindings shared across EPP replicas.
+func (s *SessionAffinity) RequiresValueStore() bool {
+	consumer, ok := s.strategy.(datalayer.ValueStoreConsumer)
+	return ok && consumer.RequiresValueStore()
 }
 
 // PreRequest records the picked pod for the session.

@@ -61,6 +61,12 @@ func (s *SessionIDHeader) pinStore(ctx context.Context) datalayer.CrossReplicaVa
 	return store
 }
 
+// RequiresValueStore reports whether the configuration asks for shared pins
+// explicitly. The default shares them only when the syncer can.
+func (s *SessionIDHeader) RequiresValueStore() bool {
+	return s.requireStore
+}
+
 // loadSharedPin reads the shared pin of sessionID and resets its expiration.
 // ok is false when the store is not in use or did not answer in time; the
 // caller then routes on the local binding alone.
