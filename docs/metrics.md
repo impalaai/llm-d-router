@@ -561,6 +561,7 @@ when the producer is created; observations require prefix lookups.
 | `llm_d_epp_prefix_indexer_size` | Gauge | `plugin_name`, `plugin_type` | Entries in the approximate prefix index. |
 | `llm_d_epp_prefix_indexer_hit_ratio` | Histogram | `plugin_name`, `plugin_type` | Prefix-match hit ratio. |
 | `llm_d_epp_prefix_indexer_hit_bytes` | Histogram | `plugin_name`, `plugin_type` | Bytes matched per lookup. |
+| `llm_d_epp_prefix_shared_key_total` | Counter | `plugin_name`, `plugin_type`, `result` | Shared prefix key outcomes. `read_hit` and `read_miss` count prompts whose keys held a candidate endpoint or none; `read_error`, `write_error` and `withdraw_error` count store calls that failed or timed out. Emitted when `sharedPrefixKeys` is set. |
 
 ### Prefix cache prediction
 

@@ -155,6 +155,26 @@ same holds for `GetOrSet`.
 with `NOREPLICAS` on a cache that sets `min-replicas-to-write`, also rejects
 these reads.
 
+## Set Store
+
+The plugin implements the optional `CrossReplicaSetStore` interface: sets of
+strings that every EPP replica adds to and reads, several sets per call. A
+plugin uses it for state with many small entries, such as the endpoints that
+hold one prompt prefix.
+
+| Method | Redis commands | Result |
+|---|---|---|
+| `AddToSets` | `ZADD`, `ZREMRANGEBYSCORE` and `PEXPIRE` in one script per set | Adds the member for `ttl` and drops the expired members. |
+| `RemoveFromSets` | `ZREM` | Removes the member. |
+| `LoadSets` | `ZRANGEBYSCORE` in one script per set | The unexpired members of each set, in the order asked. |
+
+Keys are `<keyPrefix>:set:<stateKey>:<id>`. Each set is a sorted set scored by
+its members' expirations in Redis server time, so a member expires `ttl` after
+its own last write, whatever is written for other members. Each call sends its commands in one
+pipeline, which in cluster mode is split by node. The sets of one call are
+independent: after an error, some may have been written. All commands work on
+Redis 7.0.
+
 ## Scheduling and Admission
 
 Periodic endpoint synchronization provides peer-aware scheduling state. It is

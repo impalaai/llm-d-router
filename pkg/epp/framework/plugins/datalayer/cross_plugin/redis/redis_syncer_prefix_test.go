@@ -91,7 +91,7 @@ func commandKeys(cmd goredis.Cmder) (keys []string, ok bool) {
 		args = args[3 : 3+numKeys]
 	case "del":
 		args = args[1:]
-	case "get", "getex", "set", "hset", "hdel", "hgetall", "hexpire", "expire", "pexpire":
+	case "get", "getex", "set", "hset", "hdel", "hgetall", "hexpire", "expire", "pexpire", "zrem":
 		args = args[1:2]
 	default:
 		return nil, false
@@ -129,6 +129,10 @@ func TestKeyPrefixAppliesToEveryKeySent(t *testing.T) {
 	require.NoError(t, err)
 	_, _, err = syncer.CompareAndSwap(t.Context(), "pin", "session", "e1", "e2", valueTTL)
 	require.NoError(t, err)
+	require.NoError(t, syncer.AddToSets(t.Context(), setStateKey, []string{"a"}, "e1", valueTTL))
+	_, err = syncer.LoadSets(t.Context(), setStateKey, []string{"a"})
+	require.NoError(t, err)
+	require.NoError(t, syncer.RemoveFromSets(t.Context(), setStateKey, []string{"a"}, "e1"))
 
 	require.NotEmpty(t, sent.commands)
 	for _, cmd := range sent.commands {

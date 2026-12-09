@@ -160,6 +160,62 @@ func TestBuildDataLayerConfigRejectsSyncerWithoutRequiredCoordination(t *testing
 	}
 }
 
+// setStoreSyncer stores sets.
+type setStoreSyncer struct{ testCrossReplicaSyncer }
+
+func (setStoreSyncer) AddToSets(context.Context, fwkdl.StateKey, []string, string, time.Duration) error {
+	return nil
+}
+
+func (setStoreSyncer) RemoveFromSets(context.Context, fwkdl.StateKey, []string, string) error {
+	return nil
+}
+
+func (setStoreSyncer) LoadSets(context.Context, fwkdl.StateKey, []string) ([][]string, error) {
+	return nil, nil
+}
+
+type testSetStoreConsumer struct{ required bool }
+
+func (testSetStoreConsumer) TypedName() fwkplugin.TypedName {
+	return fwkplugin.TypedName{Type: "test-set-store-consumer", Name: "consumer"}
+}
+
+func (c testSetStoreConsumer) RequiresSetStore() bool { return c.required }
+
+func TestBuildDataLayerConfigRejectsMissingRequiredSetStore(t *testing.T) {
+	withSyncer := &configapiv1.DataLayerConfig{CrossReplica: &configapiv1.CrossReplicaConfig{SyncerPluginRef: "syncer"}}
+	for name, tc := range map[string]struct {
+		syncer   fwkdl.CrossReplicaSyncer
+		raw      *configapiv1.DataLayerConfig
+		required bool
+		wantErr  string
+	}{
+		"no data layer and required":     {required: true, wantErr: "no cross-replica syncer is configured"},
+		"no syncer and required":         {raw: &configapiv1.DataLayerConfig{}, required: true, wantErr: "no cross-replica syncer is configured"},
+		"no set store and required":      {syncer: &testCrossReplicaSyncer{}, raw: withSyncer, required: true, wantErr: "cross-replica syncer test-syncer does not store sets"},
+		"no set store and not required":  {syncer: &testCrossReplicaSyncer{}, raw: withSyncer},
+		"no data layer and not required": {},
+		"set store and required":         {syncer: &setStoreSyncer{}, raw: withSyncer, required: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			handle := fwkplugin.NewEppHandle(context.Background(), nil)
+			if tc.syncer != nil {
+				handle.AddPlugin("syncer", tc.syncer)
+			}
+			handle.AddPlugin("producer", &testSetStoreConsumer{required: tc.required})
+			_, err := buildDataLayerConfig(tc.raw, handle)
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, "plugin producer")
+			require.ErrorContains(t, err, tc.wantErr)
+			require.Nil(t, handle.CrossReplicaSyncer(), "a rejected syncer is not exposed on the handle")
+		})
+	}
+}
+
 // --- Test: Phase 1 (Raw Loading & Static Defaults) ---
 
 func TestLoadRawConfiguration(t *testing.T) {
