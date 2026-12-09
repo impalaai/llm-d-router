@@ -98,8 +98,9 @@ func (s *SessionIDHeader) loadSharedPin(ctx context.Context, sessionID string) (
 // request's Choose read from the store. ok is false when the store did not
 // answer; the caller then commits the local binding alone.
 //
-// A session without a shared pin is pinned to podName unless another replica
-// pinned it first. A pin moves to podName only when its pod was absent from
+// A session without a shared pin is pinned to its local binding when that pod
+// was among the request's candidates, and to podName otherwise, unless another
+// replica pinned it first. A pin moves to podName only when its pod was absent from
 // the request's candidates and no other replica moved it first.
 func (s *SessionIDHeader) commitSharedPin(ctx context.Context, sessionID, podName string, presence *boundPodPresence) (pinned string, ok bool) {
 	store := s.pinStore(ctx)
@@ -116,6 +117,11 @@ func (s *SessionIDHeader) commitSharedPin(ctx context.Context, sessionID, podNam
 	var err error
 	var stored bool
 	if presence.sharedPod == "" {
+		// A session bound locally to a candidate keeps that pod, as it does
+		// without a store, when other scorers outvote it.
+		if presence.present {
+			podName = presence.podName
+		}
 		var loaded bool
 		pinned, loaded, err = store.LoadOrStore(ctx, s.pinStateKey, sharedPinID(sessionID), podName, s.ttl)
 		stored = !loaded
@@ -164,8 +170,9 @@ func (s *SessionIDHeader) ReviseTargets(ctx context.Context, request *scheduling
 	}
 	settled.settled, settled.settledPod = true, pinned
 	s.pluginState.Write(request.RequestID, s.pluginKey, &settled)
-	// A pin equal to the one Choose read was already an input to scheduling.
-	if pinned == podName || pinned == presence.sharedPod {
+	// A pin equal to the binding Choose returned was already an input to
+	// scheduling.
+	if pinned == podName || pinned == presence.sharedPod || (presence.present && pinned == presence.podName) {
 		return
 	}
 

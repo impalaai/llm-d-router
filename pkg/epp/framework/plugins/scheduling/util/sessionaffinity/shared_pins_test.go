@@ -688,3 +688,19 @@ func TestSharedPins_PreRequestDoesNotWriteTheSharedPin(t *testing.T) {
 	require.Empty(t, store.pins())
 	require.Equal(t, podKey("pod-a"), a.header.boundPod("s1"))
 }
+
+// The store lost the pin, the locally bound pod is a candidate, and other
+// scorers outvote it.
+func TestSharedPins_OutvotedLocalPinIsStoredAgain(t *testing.T) {
+	store := newFakePinStore()
+	a := newPinReplica(t, store, nil)
+	a.serve("s1", "pod-a")
+	store.clear()
+
+	request, pinned := a.choose("s1", "pod-a", "pod-b")
+	require.Equal(t, "pod-a", pinned)
+	require.Equal(t, "pod-b", request.route("pod-b"), "the request keeps the scheduler's pick")
+
+	require.Equal(t, []string{podKey("pod-a")}, store.pins())
+	require.Equal(t, podKey("pod-a"), a.header.boundPod("s1"))
+}
