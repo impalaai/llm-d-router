@@ -81,7 +81,7 @@ func (s *SessionIDHeader) loadSharedPin(ctx context.Context, sessionID string) (
 	podName, found, err := store.LoadAndRefresh(ctx, s.pinStateKey, sharedPinID(sessionID), s.ttl)
 	if err != nil {
 		s.recordPinCall(pinOperationRead, pinResultError, start)
-		log.FromContext(ctx).V(logging.DEFAULT).Info("Session affinity - shared pin read failed, using the local binding",
+		log.FromContext(ctx).V(logging.DEBUG).Info("Session affinity - shared pin read failed, using the local binding",
 			"plugin", string(s.pluginKey), "error", err.Error())
 		return "", false
 	}
@@ -131,7 +131,7 @@ func (s *SessionIDHeader) commitSharedPin(ctx context.Context, sessionID, podNam
 	}
 	if err != nil {
 		s.recordPinCall(operation, pinResultError, start)
-		log.FromContext(ctx).V(logging.DEFAULT).Info("Session affinity - shared pin write failed, binding locally",
+		log.FromContext(ctx).V(logging.DEBUG).Info("Session affinity - shared pin write failed, binding locally",
 			"plugin", string(s.pluginKey), "error", err.Error())
 		return "", false
 	}
