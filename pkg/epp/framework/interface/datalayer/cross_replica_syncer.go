@@ -96,6 +96,11 @@ type CrossReplicaBatchSyncer interface {
 // every EPP replica sharing the syncer. ttl must be at least 1ms. Callers
 // bound each call with ctx.
 //
+// A store that replicates asynchronously can lose a write it acknowledged
+// when it fails over. The value is then absent or older, and a later
+// LoadOrStore can store a different one, so callers must not rely on a value
+// changing only through CompareAndSwap.
+//
 // An implementation may retry a write whose reply was lost. The retry then
 // finds the caller's own value stored, so LoadOrStore reports loaded and
 // CompareAndSwap reports not swapped. The returned value is correct in both
