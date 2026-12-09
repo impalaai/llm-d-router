@@ -240,9 +240,13 @@ func (p *pinRequest) commit() {
 	p.replica.header.PreRequest(context.Background(), p.request, p.result)
 }
 
-// route commits the request as routed to pod.
-func (p *pinRequest) route(pod string) {
-	p.replica.header.PreRequest(context.Background(), p.request, schedulingResultFor(p.replica.endpoints[pod]))
+// route passes the scheduler's pick of pod through ReviseTargets and
+// PreRequest, in the director's order, and returns the pod the request is
+// routed to.
+func (p *pinRequest) route(pod string) string {
+	routed := p.revise(pod)
+	p.commit()
+	return routed
 }
 
 // serve runs one whole request for sessionID that the scheduler sends to pod
@@ -256,8 +260,7 @@ func (r *pinReplica) serve(sessionID, pod string, candidates ...string) string {
 	if pinned != "" {
 		pod = pinned
 	}
-	request.route(pod)
-	return pod
+	return request.route(pod)
 }
 
 func TestSharedPins_PinIsHonouredByPeer(t *testing.T) {
@@ -671,4 +674,17 @@ func TestRequiresValueStoreOnlyWhenSyncIsSetToTrue(t *testing.T) {
 	require.False(t, newPinReplica(t, nil, nil).header.RequiresValueStore(), "the default shares when it can")
 	require.False(t, newPinReplica(t, nil, func(c *SessionIDConfig) { c.SyncCrossReplicaState = &disabled }).header.RequiresValueStore())
 	require.True(t, newPinReplica(t, nil, func(c *SessionIDConfig) { c.SyncCrossReplicaState = &enabled }).header.RequiresValueStore())
+}
+
+// ReviseTargets is the one place the shared pin is written.
+func TestSharedPins_PreRequestDoesNotWriteTheSharedPin(t *testing.T) {
+	store := newFakePinStore()
+	a := newPinReplica(t, store, nil)
+	request, _ := a.choose("s1", testPods...)
+
+	a.header.PreRequest(context.Background(), request.request, schedulingResultFor(a.endpoints["pod-a"]))
+
+	require.Equal(t, 1, store.callCount(), "only Choose called the store")
+	require.Empty(t, store.pins())
+	require.Equal(t, podKey("pod-a"), a.header.boundPod("s1"))
 }

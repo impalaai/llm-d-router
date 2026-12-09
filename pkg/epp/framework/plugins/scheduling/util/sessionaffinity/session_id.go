@@ -377,9 +377,9 @@ func (s *SessionIDHeader) boundPod(sessionID string) string {
 	return b.podName
 }
 
-// PreRequest commits the binding of a routed request. A session migrates only
-// when its bound pod is absent from the candidate set. It settles the shared
-// pin itself when ReviseTargets did not run for the request.
+// PreRequest commits the local binding of a routed request: the pod
+// ReviseTargets settled the shared pin on, or else the routed pod, to which a
+// session migrates only when its bound pod is absent from the candidate set.
 func (s *SessionIDHeader) PreRequest(ctx context.Context, request *scheduling.InferenceRequest, schedulingResult *scheduling.SchedulingResult) {
 	sessionID := s.resolveSessionID(ctx, request)
 	if sessionID == "" {
@@ -397,12 +397,6 @@ func (s *SessionIDHeader) PreRequest(ctx context.Context, request *scheduling.In
 	if present != nil && present.settled {
 		s.bindLocal(sessionID, present.settledPod)
 		return
-	}
-	if present != nil && present.shared {
-		if pinned, ok := s.commitSharedPin(ctx, sessionID, podName, present); ok {
-			s.bindLocal(sessionID, pinned)
-			return
-		}
 	}
 
 	s.mu.Lock()
