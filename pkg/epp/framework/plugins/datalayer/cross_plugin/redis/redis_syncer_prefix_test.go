@@ -17,12 +17,14 @@ limitations under the License.
 package redis
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	goredis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 
 	fwkdl "github.com/llm-d/llm-d-router/pkg/epp/framework/interface/datalayer"
@@ -51,6 +53,91 @@ func TestKeyPrefixAppliesToEveryKey(t *testing.T) {
 	}
 	require.Equal(t, "llmd:poolA:inflight:ep", syncer.hashKey("inflight", "ep"))
 	require.Equal(t, "llmd:poolA:coord:request:id", syncer.coordKey("request", "id"))
+}
+
+// sentCommands records every command on its way to Redis.
+type sentCommands struct {
+	commands []goredis.Cmder
+}
+
+func (*sentCommands) DialHook(next goredis.DialHook) goredis.DialHook { return next }
+
+func (r *sentCommands) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
+	return func(ctx context.Context, cmd goredis.Cmder) error {
+		r.commands = append(r.commands, cmd)
+		return next(ctx, cmd)
+	}
+}
+
+func (r *sentCommands) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	return func(ctx context.Context, commands []goredis.Cmder) error {
+		r.commands = append(r.commands, commands...)
+		return next(ctx, commands)
+	}
+}
+
+// commandKeys returns the keys a command names. ok is false for a command
+// this test has no key positions for.
+func commandKeys(cmd goredis.Cmder) (keys []string, ok bool) {
+	args := cmd.Args()
+	switch cmd.Name() {
+	case "hello", "client", "multi", "exec":
+		return nil, true
+	case "eval", "evalsha":
+		numKeys, isInt := args[2].(int)
+		if !isInt {
+			return nil, false
+		}
+		args = args[3 : 3+numKeys]
+	case "del":
+		args = args[1:]
+	case "get", "getex", "set", "hset", "hdel", "hgetall", "hexpire", "expire", "pexpire":
+		args = args[1:2]
+	default:
+		return nil, false
+	}
+	for _, arg := range args {
+		keys = append(keys, fmt.Sprint(arg))
+	}
+	return keys, true
+}
+
+// A key built without RedisSyncer.key is caught on the way to Redis, whether
+// or not it is still stored when the calls return.
+func TestKeyPrefixAppliesToEveryKeySent(t *testing.T) {
+	server := miniredis.RunT(t)
+	syncer, _ := newTestSyncer(t, server, testReplicaID)
+	syncer.keyPrefix = "llmd:poolA"
+	sent := &sentCommands{}
+	syncer.client.AddHook(sent)
+	spec := fwkdl.CrossReplicaSpec{
+		StateKey:  testStateKey,
+		Read:      func(string) fwkdl.Cloneable { return cloneableInt(1) },
+		Aggregate: sumCloneableInts,
+	}
+
+	require.NoError(t, syncer.Set(t.Context(), spec, testEndpointID))
+	require.Empty(t, syncer.SetBatch(t.Context(), spec, []string{"endpoint-a", "endpoint-b"}, time.Second))
+	_, _, err := syncer.Get(t.Context(), spec, testEndpointID)
+	require.NoError(t, err)
+	_, _, err = syncer.GetOrSet(t.Context(), "request", "request-id", "candidate")
+	require.NoError(t, err)
+	require.NoError(t, syncer.Delete(t.Context(), testStateKey, "endpoint-a"))
+	_, _, err = syncer.LoadOrStore(t.Context(), "pin", "session", "e1", valueTTL)
+	require.NoError(t, err)
+	_, _, err = syncer.LoadAndRefresh(t.Context(), "pin", "session", valueTTL)
+	require.NoError(t, err)
+	_, _, err = syncer.CompareAndSwap(t.Context(), "pin", "session", "e1", "e2", valueTTL)
+	require.NoError(t, err)
+
+	require.NotEmpty(t, sent.commands)
+	for _, cmd := range sent.commands {
+		keys, ok := commandKeys(cmd)
+		require.True(t, ok, "add the key positions of %q to commandKeys", cmd.Name())
+		for _, key := range keys {
+			require.True(t, strings.HasPrefix(key, "llmd:poolA:"), "%s sends key %q without the prefix", cmd.Name(), key)
+		}
+	}
 }
 
 func TestKeyPrefixIsolatesPools(t *testing.T) {

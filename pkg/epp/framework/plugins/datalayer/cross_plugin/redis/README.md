@@ -147,6 +147,14 @@ cluster mode the keys spread across shards. `ttl` must be at least `1ms`.
 Every call is bounded by its caller's context and returns Redis errors as is;
 the caller decides how to fall back.
 
+Redis replicates asynchronously, so a failover can lose a write that already
+returned, and a later `LoadOrStore` then stores a new value for that key. The
+same holds for `GetOrSet`.
+
+`LoadAndRefresh` is a write command. A shard that rejects writes, for example
+with `NOREPLICAS` on a cache that sets `min-replicas-to-write`, also rejects
+these reads.
+
 ## Scheduling and Admission
 
 Periodic endpoint synchronization provides peer-aware scheduling state. It is
